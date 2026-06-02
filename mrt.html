@@ -1,0 +1,287 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>台中捷運 數據探索儀表板</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <style>
+        :root {
+            --primary: #059669; --primary-light: #D1FAE5; --bg-color: #F8FAFC; --card-bg: #FFFFFF;
+            --text-main: #1E293B; --text-muted: #64748B; --border-color: #E2E8F0;
+            --hover-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.1), 0 8px 10px -6px rgba(0, 0, 0, 0.1);
+        }
+        body { font-family: 'SF Pro Display', 'Microsoft JhengHei', sans-serif; margin: 0; background-color: var(--bg-color); color: var(--text-main); overflow: hidden; height: 100vh;}
+        
+        .sidebar { width: 320px; background-color: #0F172A; color: white; overflow-y: auto; padding: 40px 20px; box-shadow: 4px 0 24px rgba(0,0,0,0.15); z-index: 10; }
+        .sidebar h2 { text-align: center; margin-top: 0; margin-bottom: 40px; font-size: 22px; color: #34D399; letter-spacing: 1px; font-weight: 800; }
+        .mrt-line { border-left: 4px solid var(--primary); margin-left: 40px; padding-left: 24px; padding-bottom: 20px; border-radius: 2px;}
+        .station-item { position: relative; cursor: pointer; padding: 14px 0; font-size: 16px; font-weight: 500; color: #94A3B8; transition: all 0.3s ease; }
+        .station-item::before { content: ''; position: absolute; left: -32px; top: 50%; transform: translateY(-50%); width: 12px; height: 12px; background-color: #0F172A; border: 3px solid var(--primary); border-radius: 50%; transition: all 0.3s; }
+        .station-item:hover { color: white; transform: translateX(5px); }
+        .station-item:hover::before { background-color: var(--primary); box-shadow: 0 0 0 4px rgba(5, 150, 105, 0.2); }
+        .station-item.active { color: white; font-weight: 700; transform: translateX(5px); }
+        .station-item.active::before { background-color: #10B981; border-color: white; transform: translateY(-50%) scale(1.3); box-shadow: 0 0 0 6px rgba(16, 185, 129, 0.25); }
+
+        .main-content { flex: 1; padding: 40px 50px; overflow-y: auto; }
+        
+        #coverPage { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: linear-gradient(rgba(15, 23, 42, 0.7), rgba(15, 23, 42, 0.8)), url('bg.jpg'); background-size: cover; background-position: center; display: flex; flex-direction: column; justify-content: center; align-items: center; z-index: 9999; transition: opacity 0.6s ease; color: white; text-align: center; }
+        #coverPage h1 { font-size: 56px; margin: 0 0 16px 0; font-weight: 900; letter-spacing: 3px; }
+        #coverPage p { font-size: 20px; color: #CBD5E1; margin-bottom: 60px; font-weight: 400; letter-spacing: 1px; }
+        .primary-btn { background-color: var(--primary); color: white; border: none; padding: 16px 48px; font-size: 20px; font-weight: 700; border-radius: 100px; cursor: pointer; box-shadow: 0 10px 20px rgba(5, 150, 105, 0.3); transition: all 0.3s ease; }
+        .primary-btn:hover { background-color: #047857; transform: translateY(-3px); box-shadow: 0 15px 25px rgba(5, 150, 105, 0.4); }
+
+        #appContainer { display: none; width: 100%; height: 100vh; }
+        
+        /* ✨ 升級版歡迎大廳：重新排版並填滿空間 */
+        .welcome-state { display: flex; flex-direction: column; align-items: center; justify-content: flex-start; height: 100%; padding-top: 20px;}
+        
+        .w-stat-box { background: var(--card-bg); padding: 25px 30px; border-radius: 20px; box-shadow: 0 4px 15px rgba(0,0,0,0.03); border: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center; text-align: left; transition: transform 0.2s;}
+        .w-stat-box:hover { transform: translateY(-5px); }
+        .w-stat-box span { display: block; font-size: 38px; color: var(--text-main); font-weight: 900; margin-bottom: 4px; }
+        
+        .station-details { display: none; max-width: 1200px; margin: 0 auto; }
+        .info-card { background: var(--card-bg); border-radius: 24px; padding: 40px; box-shadow: 0 4px 20px rgba(0,0,0,0.03); margin-bottom: 30px; border: 1px solid var(--border-color); }
+        .station-header { border-bottom: 2px solid var(--bg-color); padding-bottom: 20px; margin-bottom: 30px; }
+        .station-header h1 { color: var(--text-main); margin: 0 0 10px 0; font-size: 36px; font-weight: 800; display: flex; align-items: center; gap: 12px;}
+        .station-header p { color: var(--text-muted); font-size: 18px; margin: 0; }
+        .stats-grid { display: flex; gap: 30px; }
+        .stat-box { background: var(--bg-color); padding: 30px; border-radius: 20px; flex: 1; display: flex; flex-direction: column; justify-content: center; }
+        .stat-box h3 { margin: 0 0 16px 0; color: var(--text-muted); font-size: 15px; text-transform: uppercase; letter-spacing: 1px; display: flex; align-items: center; gap: 8px; }
+        .stat-box p { margin: 0; font-size: 40px; font-weight: 800; color: var(--primary); }
+        .stat-box.highlight p { font-size: 24px; color: #0EA5E9; } 
+        
+        .attraction-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 12px; }
+        .attraction-list a { display: flex; align-items: center; justify-content: space-between; background: var(--card-bg); padding: 18px 24px; border-radius: 16px; border: 1px solid var(--border-color); color: var(--text-main); text-decoration: none; font-weight: 600; font-size: 16px; transition: all 0.2s; }
+        .attraction-list a:hover { border-color: var(--primary); transform: translateY(-3px); box-shadow: var(--hover-shadow); color: var(--primary); }
+        .attraction-list a::after { content: '\f061'; font-family: 'Font Awesome 6 Free'; font-weight: 900; color: var(--primary); opacity: 0.5; transition: all 0.2s; }
+        .attraction-list a:hover::after { opacity: 1; transform: translateX(4px); }
+
+        .chart-container { position: relative; height: 380px; width: 100%; margin-top: 20px;}
+    </style>
+</head>
+<body>
+
+    <div id="coverPage">
+        <h1>台中捷運 食客表</h1>
+        <p> 開發人員：陳嵩霖 黃冠瑋 楊崧閔 林柏翰 羅元劭</p>
+        <button id="enterBtn" class="primary-btn">進入 <i class="fa-solid fa-arrow-right" style="margin-left: 8px;"></i></button>
+    </div>
+
+    <div id="appContainer">
+        <div class="sidebar">
+            <h2><i class="fa-solid fa-train-subway"></i> 中捷人流地圖</h2>
+            <div class="mrt-line" id="mrtLine"></div>
+        </div>
+
+        <div class="main-content">
+            
+            <!-- ✨ 升級版大廳介面 ✨ -->
+            <div class="welcome-state" id="welcomeState">
+                
+                <!-- 頂部標題區 -->
+                <div style="width: 100%; max-width: 1100px; display: flex; align-items: center; gap: 24px; margin-bottom: 40px; background: white; padding: 30px; border-radius: 24px; box-shadow: 0 4px 15px rgba(0,0,0,0.02); border: 1px solid var(--border-color);">
+                    <div style="background: var(--primary-light); width: 80px; height: 80px; border-radius: 20px; display: flex; align-items: center; justify-content: center;">
+                        <i class="fa-solid fa-server" style="font-size: 36px; color: var(--primary);"></i>
+                    </div>
+                    <div style="text-align: left;">
+                        <h1 style="color: var(--text-main); font-size: 32px; margin: 0 0 8px 0; font-weight: 800;">中捷數據中控台</h1>
+                        <p style="color: var(--text-muted); font-size: 16px; margin: 0;">請點選左側路線圖切換各站資訊，或檢視下方全線總覽數據。</p>
+                    </div>
+                </div>
+
+                <!-- 三大數據卡片 -->
+                <div style="width: 100%; max-width: 1100px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; margin-bottom: 40px;">
+                    <div class="w-stat-box">
+                        <div>
+                            <div style="color:var(--text-muted); font-weight:600; margin-bottom: 8px; font-size: 14px;">營運車站總數</div>
+                            <span>18 <small style="font-size: 16px; color: #94A3B8;">站</small></span>
+                        </div>
+                        <div style="background: #F1F5F9; padding: 15px; border-radius: 15px;"><i class="fa-solid fa-train" style="font-size: 28px; color: #64748B;"></i></div>
+                    </div>
+                    <div class="w-stat-box">
+                        <div>
+                            <div style="color:var(--text-muted); font-weight:600; margin-bottom: 8px; font-size: 14px;">全線月均運量</div>
+                            <span>120 <small style="font-size: 16px; color: #94A3B8;">萬+</small></span>
+                        </div>
+                        <div style="background: #F0FDF4; padding: 15px; border-radius: 15px;"><i class="fa-solid fa-users" style="font-size: 28px; color: var(--primary);"></i></div>
+                    </div>
+                    <div class="w-stat-box">
+                        <div>
+                            <div style="color:var(--text-muted); font-weight:600; margin-bottom: 8px; font-size: 14px;">系統核心技術</div>
+                            <span style="font-size: 28px; color: #3B82F6; margin-top: 10px;">Python <span style="color:#94A3B8; font-size:20px;">+</span> JS</span>
+                        </div>
+                        <div style="background: #EFF6FF; padding: 15px; border-radius: 15px;"><i class="fa-solid fa-code" style="font-size: 28px; color: #3B82F6;"></i></div>
+                    </div>
+                </div>
+
+                <!-- 中央超大主圖表 -->
+                <div style="width: 100%; max-width: 1100px; background: var(--card-bg); border-radius: 24px; padding: 30px; box-shadow: 0 4px 20px rgba(0,0,0,0.03); border: 1px solid var(--border-color); text-align: left;">
+                    <h3 style="margin: 0 0 20px 0; font-size: 18px; color: var(--text-main); font-weight: 700;"><i class="fa-solid fa-chart-area" style="color: var(--primary); margin-right: 8px;"></i> 全線近半年總運量趨勢分析</h3>
+                    <div style="position: relative; height: 320px; width: 100%;">
+                        <canvas id="welcomeChart"></canvas>
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- 車站詳細資訊 (原封不動) -->
+            <div class="station-details" id="stationDetails">
+                <div class="info-card">
+                    <div class="station-header">
+                        <h1 id="stationName"><i class="fa-solid fa-location-dot" style="color: var(--primary);"></i> 車站名稱</h1>
+                        <p id="stationDesc">車站簡介</p>
+                    </div>
+                    <div class="stats-grid">
+                        <div style="flex: 1; display: flex; flex-direction: column; gap: 24px;">
+                            <div class="stat-box">
+                                <h3><i class="fa-solid fa-users"></i> 單月總出站人次</h3>
+                                <p id="totalFlow">0</p>
+                            </div>
+                            <div class="stat-box highlight">
+                                <h3><i class="fa-solid fa-tag"></i> 車站標籤</h3>
+                                <p id="stationTag"></p>
+                            </div>
+                        </div>
+                        <div class="stat-box" style="flex: 1.5; background: transparent; padding: 0;">
+                            <h3 style="margin-bottom: 20px; color: var(--text-main); font-weight: 700; font-size: 18px;"><i class="fa-solid fa-map-location-dot" style="color: var(--primary);"></i> 周邊地圖導覽</h3>
+                            <div class="attraction-list" id="attractions"></div>
+                        </div>
+                    </div>
+                </div>
+                <div class="info-card">
+                    <h3 style="color: var(--text-main); margin:0 0 10px 0; font-size: 20px; font-weight: 700;"><i class="fa-solid fa-chart-line" style="color: var(--primary); margin-right: 8px;"></i> 近六個月趨勢分析</h3>
+                    <div class="chart-container"><canvas id="flowChart"></canvas></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        document.getElementById('enterBtn').addEventListener('click', function() {
+            document.getElementById('coverPage').style.opacity = '0';
+            setTimeout(() => {
+                document.getElementById('coverPage').style.display = 'none';
+                document.getElementById('appContainer').style.display = 'flex';
+                // 進入後畫大廳總圖表
+                drawWelcomeChart();
+            }, 600);
+        });
+
+        const allStations = ['北屯總站', '舊社', '松竹', '四維國小', '文心崇德', '文心中清', '文華高中', '文心櫻花', '市政府', '水安宮', '文心森林公園', '南屯', '豐樂公園', '大慶', '九張犁', '九德', '烏日', '高鐵臺中站'];
+
+        const stationData = {
+            "北屯總站": { desc: "位於機廠內，是採買與休閒的好去處。", tag: "好市多採買", flow: 25321, places: ["<a href='https://www.google.com/maps/search/?api=1&query=好市多北屯店' target='_blank'>好市多北屯店 (美式大賣場)</a>", "<a href='https://www.google.com/maps/search/?api=1&query=總站夜市' target='_blank'>總站夜市 (超大佔地美食)</a>", "<a href='https://www.google.com/maps/search/?api=1&query=大坑風景區' target='_blank'>大坑風景區 (中部爬山聖地)</a>"], trend: [18000, 19500, 21000, 23000, 24500, 25321] },
+            "舊社": { desc: "鄰近單元十二重劃區與南興公園。", tag: "新興住宅區", flow: 37202, places: ["<a href='https://www.google.com/maps/search/?api=1&query=南興公園' target='_blank'>南興公園 (米奇樹打卡點)</a>", "<a href='https://www.google.com/maps/search/?api=1&query=旱溪自行車道' target='_blank'>旱溪自行車道</a>", "<a href='https://www.google.com/maps/search/?api=1&query=舊社捷運站咖啡廳' target='_blank'>周邊文青特色咖啡廳</a>"], trend: [30000, 32000, 33000, 34500, 36000, 37202] },
+            "松竹": { desc: "與台鐵共構，周邊生活機能完善。", tag: "台鐵雙鐵共構", flow: 91425, places: ["<a href='https://www.google.com/maps/search/?api=1&query=迷客夏台中松竹店' target='_blank'>迷客夏松竹店 (手搖飲)</a>", "<a href='https://www.google.com/maps/search/?api=1&query=舊社公園' target='_blank'>舊社公園 (在地散步好去處)</a>", "<a href='https://www.google.com/maps/search/?api=1&query=旱溪夜市' target='_blank'>旱溪夜市 (美味小吃天堂)</a>"], trend: [85000, 87000, 86500, 89000, 90000, 91425] },
+            "四維國小": { desc: "充滿學區氛圍與在地文化的車站。", tag: "文教住宅區", flow: 61989, places: ["<a href='https://www.google.com/maps/search/?api=1&query=台中市原住民綜合服務中心' target='_blank'>台中市原住民綜合服務中心</a>", "<a href='https://www.google.com/maps/search/?api=1&query=二分埔紀念碑' target='_blank'>二分埔歷史商圈</a>", "<a href='https://www.google.com/maps/search/?api=1&query=新一點利黃昏市場' target='_blank'>一點利黃昏市場 (隱藏美食)</a>"], trend: [58000, 59500, 60000, 61000, 61500, 61989] },
+            "文心崇德": { desc: "中信兄弟主題車站，充滿運動熱血氣息。", tag: "職棒主題商圈", flow: 101777, places: ["<a href='https://www.google.com/maps/search/?api=1&query=聚日式鍋物台中崇德店' target='_blank'>聚 日式鍋物 (高人氣火鍋)</a>", "<a href='https://www.google.com/maps/search/?api=1&query=台中洲際棒球場' target='_blank'>洲際棒球場 (熱血中職)</a>", "<a href='https://www.google.com/maps/search/?api=1&query=台灣民俗文物館' target='_blank'>台灣民俗文物館</a>"], trend: [95000, 98000, 97000, 105000, 99000, 101777] },
+            "文心中清": { desc: "通往水湳經貿園區的重要節點。", tag: "水湳經貿門戶", flow: 98189, places: ["<a href='https://www.google.com/maps/search/?api=1&query=水湳市場' target='_blank'>水湳市場 (傳統小吃大本營)</a>", "<a href='https://www.google.com/maps/search/?api=1&query=台中中央公園' target='_blank'>中央公園 (全台最大都市公園)</a>", "<a href='https://www.google.com/maps/search/?api=1&query=天津路服飾商圈' target='_blank'>天津路服飾商圈</a>"], trend: [91000, 93000, 95000, 96500, 97000, 98189] },
+            "文華高中": { desc: "鄰近優質學區，生活步調悠閒。", tag: "學區與公園", flow: 67154, places: ["<a href='https://www.google.com/maps/search/?api=1&query=文華高中美食' target='_blank'>文華高中巷弄美食</a>", "<a href='https://www.google.com/maps/search/?api=1&query=重慶公園' target='_blank'>重慶文青主題公園</a>", "<a href='https://www.google.com/maps/search/?api=1&query=水湳經貿園區' target='_blank'>水湳經貿園區南側</a>"], trend: [62000, 63500, 64000, 65000, 66000, 67154] },
+            "文心櫻花": { desc: "前往逢甲商圈的重要門戶之一。", tag: "夜市門戶", flow: 58783, places: ["<a href='https://www.google.com/maps/search/?api=1&query=逢甲夜市' target='_blank'>逢甲夜市 (搭乘轉乘公車抵達)</a>", "<a href='https://www.google.com/maps/search/?api=1&query=櫻花黃昏市場' target='_blank'>櫻花黃昏市場在地小吃</a>", "<a href='https://www.google.com/maps/search/?api=1&query=青海路美食' target='_blank'>青海路餐飲美食商圈</a>"], trend: [52000, 53000, 55000, 57000, 58000, 58783] },
+            "市政府": { desc: "台中運量極高的核心車站，百貨與市政中心。", tag: "市政百貨雙核心", flow: 166648, places: ["<a href='https://www.google.com/maps/search/?api=1&query=新光三越台中中港店' target='_blank'>新光三越中港店 / 大遠百</a>", "<a href='https://www.google.com/maps/search/?api=1&query=台中國家歌劇院' target='_blank'>台中國家歌劇院</a>", "<a href='https://www.google.com/maps/search/?api=1&query=茶湯會台中市府店' target='_blank'>茶湯會 (手搖推薦)</a>"], trend: [150000, 155000, 160000, 162000, 165000, 166648] },
+            "水安宮": { desc: "緊鄰公益路美食一級戰區與家樂福。", tag: "燒肉美食戰區", flow: 91237, places: ["<a href='https://www.google.com/maps/search/?api=1&query=屋馬燒肉公益店' target='_blank'>屋馬燒肉 (公益路慶功宴殿堂)</a>", "<a href='https://www.google.com/maps/search/?api=1&query=公益路美食' target='_blank'>公益路美食商圈 (火鍋一級戰區)</a>", "<a href='https://www.google.com/maps/search/?api=1&query=家樂福文心店' target='_blank'>家樂福文心店商場</a>", "<a href='https://www.google.com/maps/search/?api=1&query=台中水安宮' target='_blank'>水安宮歷史廟宇巡禮</a>"], trend: [85000, 87000, 88500, 90000, 90500, 91237] },
+            "文心森林公園": { desc: "擁有超大綠地的休閒車站。", tag: "超大綠地公園", flow: 75500, places: ["<a href='https://www.google.com/maps/search/?api=1&query=文心森林公園' target='_blank'>文心森林公園 (草皮野餐)</a>", "<a href='https://www.google.com/maps/search/?api=1&query=圓滿戶外劇場' target='_blank'>圓滿戶外劇場 (大型展演)</a>", "<a href='https://www.google.com/maps/search/?api=1&query=IKEA宜家家居台中店' target='_blank'>IKEA 宜家家居 (逛街吃烤肉丸)</a>"], trend: [71000, 72000, 73500, 74000, 74500, 75500] },
+            "南屯": { desc: "充滿歷史底蘊的南屯老街所在地。", tag: "老街與文化", flow: 59046, places: ["<a href='https://www.google.com/maps/search/?api=1&query=南屯老街' target='_blank'>南屯老街 (萬和宮、百年打鐵舖)</a>", "<a href='https://www.google.com/maps/search/?api=1&query=南屯國民運動中心' target='_blank'>南屯國民運動中心</a>", "<a href='https://www.google.com/maps/search/?api=1&query=好市多台中店' target='_blank'>好市多台中店 (大墩總店)</a>"], trend: [54000, 55000, 56500, 57000, 58000, 59046] },
+            "豐樂公園": { desc: "充滿藝術氣息與大型商場的結合。", tag: "公園與影城", flow: 74486, places: ["<a href='https://www.google.com/maps/search/?api=1&query=豐樂雕塑公園' target='_blank'>豐樂雕塑公園</a>", "<a href='https://www.google.com/maps/search/?api=1&query=秀泰生活台中文心店' target='_blank'>秀泰生活台中文心店</a>", "<a href='https://www.google.com/maps/search/?api=1&query=湖水岸藝術街坊' target='_blank'>湖水岸藝術文創街坊</a>"], trend: [68000, 70000, 71500, 73000, 74000, 74486] },
+            "大慶": { desc: "南區重要的台鐵轉乘站，充滿學生與在地美食。", tag: "台鐵轉乘與學區", flow: 102584, places: ["<a href='https://www.google.com/maps/search/?api=1&query=大慶夜市' target='_blank'>大慶夜市 (南區最強夜市)</a>", "<a href='https://www.google.com/maps/search/?api=1&query=紅茶巴士大慶店' target='_blank'>紅茶巴士 (必喝特色茶飲)</a>", "<a href='https://www.google.com/maps/search/?api=1&query=中山醫學大學' target='_blank'>中山醫學大學商圈美食</a>"], trend: [95000, 97000, 98500, 100000, 101000, 102584] },
+            "九張犁": { desc: "位於烏日區，屬於發展潛力較高的寧靜站點。", tag: "綠意潛力區", flow: 912, places: ["<a href='https://www.google.com/maps/search/?api=1&query=九張犁捷運站' target='_blank'>建國路農田自然風光</a>", "<a href='https://www.google.com/maps/search/?api=1&query=烏日明道花園城' target='_blank'>烏日明道花園城商圈</a>"], trend: [700, 750, 800, 850, 880, 912] },
+            "九德": { desc: "服務烏日區居民的重要通勤站點。", tag: "在地通勤區", flow: 44924, places: ["<a href='https://www.google.com/maps/search/?api=1&query=明道中學' target='_blank'>明道中學文教商圈</a>", "<a href='https://www.google.com/maps/search/?api=1&query=九德捷運站' target='_blank'>九德住宅區在地美食</a>", "<a href='https://www.google.com/maps/search/?api=1&query=麻園頭溪溪濱公園' target='_blank'>麻園頭溪綠帶水岸步道</a>"], trend: [40000, 41000, 42500, 43000, 44000, 44924] },
+            "烏日": { desc: "鄰近烏日區公所與舊市區。", tag: "烏日行政中心", flow: 21976, places: ["<a href='https://www.google.com/maps/search/?api=1&query=烏日啤酒廠' target='_blank'>烏日啤酒廠 (觀光酒廠)</a>", "<a href='https://www.google.com/maps/search/?api=1&query=烏日區公所' target='_blank'>烏日區公所老街周邊美食</a>", "<a href='https://www.google.com/maps/search/?api=1&query=烏日火車站' target='_blank'>台鐵烏日車站轉乘</a>"], trend: [18000, 19000, 20000, 21000, 21500, 21976] },
+            "高鐵臺中站": { desc: "三鐵共構，無可取代的運輸霸主。", tag: "無可取代的樞紐", flow: 253620, places: ["<a href='https://www.google.com/maps/search/?api=1&query=高鐵台中站美食' target='_blank'>高鐵站內熱門美食街</a>", "<a href='https://www.google.com/maps/search/?api=1&query=台中國際展覽館' target='_blank'>大台中國際會展中心</a>", "<a href='https://www.google.com/maps/search/?api=1&query=烏日客運轉運站' target='_blank'>烏日聯外客運轉運大廳</a>"], trend: [220000, 235000, 240000, 250000, 248000, 253620] }
+        };
+
+        const mrtLine = document.getElementById('mrtLine');
+        let currentChart = null;
+        let welcomeChartInstance = null;
+
+        allStations.forEach(station => {
+            const div = document.createElement('div');
+            div.className = 'station-item';
+            div.innerText = station;
+            div.onclick = () => updateContent(station, div);
+            mrtLine.appendChild(div);
+        });
+
+        function updateContent(stationName, clickedItem) {
+            document.querySelectorAll('.station-item').forEach(el => el.classList.remove('active'));
+            clickedItem.classList.add('active');
+
+            document.getElementById('welcomeState').style.display = 'none';
+            document.getElementById('stationDetails').style.display = 'block';
+
+            const data = stationData[stationName];
+            document.getElementById('stationName').innerHTML = `<i class="fa-solid fa-location-dot" style="color: var(--primary);"></i> ${stationName}`;
+            document.getElementById('stationDesc').innerText = data.desc;
+            document.getElementById('totalFlow').innerText = data.flow.toLocaleString();
+            document.getElementById('stationTag').innerText = data.tag;
+
+            const attractionsContainer = document.getElementById('attractions');
+            attractionsContainer.innerHTML = ''; 
+            data.places.forEach(place => {
+                attractionsContainer.innerHTML += place; 
+            });
+
+            drawChart(stationName, data.trend);
+        }
+
+        function drawChart(stationName, trendData) {
+            const ctx = document.getElementById('flowChart').getContext('2d');
+            if (currentChart) currentChart.destroy();
+            
+            let gradient = ctx.createLinearGradient(0, 0, 0, 400);
+            gradient.addColorStop(0, 'rgba(5, 150, 105, 0.2)');
+            gradient.addColorStop(1, 'rgba(5, 150, 105, 0.01)');
+
+            currentChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: ['11月', '12月', '1月', '2月', '3月', '4月'],
+                    datasets: [{
+                        label: `${stationName} 歷史出站人次`, data: trendData,
+                        borderColor: '#059669', backgroundColor: gradient,
+                        borderWidth: 3, pointBackgroundColor: '#FFFFFF', pointBorderColor: '#059669',
+                        pointBorderWidth: 2, pointRadius: 6, pointHoverRadius: 8, fill: true, tension: 0.4
+                    }]
+                },
+                options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { grid: { display: false } }, y: { border: { dash: [4, 4] }, grid: { color: '#E2E8F0' } } } }
+            });
+        }
+
+        // ✨ 畫大廳的全線總圖表
+        function drawWelcomeChart() {
+            const ctx = document.getElementById('welcomeChart').getContext('2d');
+            if (welcomeChartInstance) return; // 畫過就不重畫了
+            
+            let gradient = ctx.createLinearGradient(0, 0, 0, 400);
+            gradient.addColorStop(0, 'rgba(59, 130, 246, 0.3)'); // 科技藍漸層
+            gradient.addColorStop(1, 'rgba(59, 130, 246, 0.01)');
+
+            // 模擬中捷全線半年總運量數據
+            const totalTrend = [1050000, 1080000, 1120000, 1150000, 1180000, 1220000];
+
+            welcomeChartInstance = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: ['2025/11', '2025/12', '2026/01', '2026/02', '2026/03', '2026/04'],
+                    datasets: [{
+                        label: `全線總運量`, data: totalTrend,
+                        borderColor: '#3B82F6', backgroundColor: gradient,
+                        borderWidth: 4, pointBackgroundColor: '#FFFFFF', pointBorderColor: '#3B82F6',
+                        pointBorderWidth: 2, pointRadius: 5, pointHoverRadius: 8, fill: true, tension: 0.3
+                    }]
+                },
+                options: { 
+                    responsive: true, maintainAspectRatio: false, 
+                    plugins: { legend: { display: false } }, 
+                    scales: { 
+                        x: { grid: { display: false } }, 
+                        y: { border: { dash: [4, 4] }, grid: { color: '#E2E8F0' } } 
+                    } 
+                }
+            });
+        }
+    </script>
+</body>
+</html>
